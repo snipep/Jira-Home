@@ -102,7 +102,8 @@ CREATE TABLE IF NOT EXISTS sprint_issue (
     issue_id INTEGER NOT NULL REFERENCES issue(id) ON DELETE CASCADE,
     added_at TEXT NOT NULL DEFAULT (datetime('now')),
     removed_at TEXT,                        -- set when the issue leaves this sprint (moved, or carried over)
-    status_category_at_removal TEXT CHECK (status_category_at_removal IN ('todo','in_progress','done','retired'))
+    status_category_at_removal TEXT CHECK (status_category_at_removal IN ('todo','in_progress','done','retired')),
+    removed_by_completion INTEGER NOT NULL DEFAULT 0 -- 1 if removed_at was set by CompleteSprint's carryover, 0 for a manual move
 );
 
 CREATE INDEX IF NOT EXISTS idx_issue_project ON issue(project_id);

@@ -609,6 +609,12 @@ type MoveIssueInput struct {
 	SprintID    *int64
 	ClearSprint bool // explicit "move to backlog" vs. "sprint_id not part of this request"
 	Position    *float64
+	// CompletionCarryOver marks a sprint change as CompleteSprint's own
+	// carryover of an unfinished/retired issue off a just-completed sprint,
+	// as opposed to a manual move made while the sprint was still active.
+	// Recorded on the closed-out sprint_issue row so SprintReport can tell
+	// "still in scope when the sprint ended" apart from "pulled out earlier".
+	CompletionCarryOver bool
 }
 
 // MoveIssue is the single endpoint behind board drag-and-drop (status),
@@ -657,9 +663,9 @@ func (s *Store) MoveIssue(id int64, in MoveIssueInput) error {
 				statusCat = st.Category
 			}
 			if _, err := tx.Exec(`
-				UPDATE sprint_issue SET removed_at = datetime('now'), status_category_at_removal = ?
+				UPDATE sprint_issue SET removed_at = datetime('now'), status_category_at_removal = ?, removed_by_completion = ?
 				WHERE sprint_id = ? AND issue_id = ? AND removed_at IS NULL`,
-				statusCat, *issue.SprintID, id); err != nil {
+				statusCat, in.CompletionCarryOver, *issue.SprintID, id); err != nil {
 				return fmt.Errorf("close sprint_issue: %w", err)
 			}
 		}

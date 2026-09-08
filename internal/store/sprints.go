@@ -201,7 +201,7 @@ func (s *Store) CompleteSprint(sprintID int64) error {
 	}
 
 	for _, issueID := range unfinishedIDs {
-		move := MoveIssueInput{ClearSprint: true}
+		move := MoveIssueInput{ClearSprint: true, CompletionCarryOver: true}
 		if target.TargetSprintID != nil {
 			move.SprintID = target.TargetSprintID
 		}
@@ -210,7 +210,7 @@ func (s *Store) CompleteSprint(sprintID int64) error {
 		}
 	}
 	for _, issueID := range retiredIDs {
-		if err := s.MoveIssue(issueID, MoveIssueInput{ClearSprint: true}); err != nil {
+		if err := s.MoveIssue(issueID, MoveIssueInput{ClearSprint: true, CompletionCarryOver: true}); err != nil {
 			return fmt.Errorf("move retired issue %d off completed sprint: %w", issueID, err)
 		}
 	}
@@ -292,11 +292,16 @@ func nextSprintName(prev string) string {
 	return prev + " (2)"
 }
 
-// SprintReport returns every issue ever a member of this sprint (via
-// sprint_issue, not issue.sprint_id) with its outcome: still-Done issues
-// carry their live status; carried-over ones show the status they had at
-// the moment they left. This is what keeps the report accurate even after
-// CompleteSprint reassigns unfinished issues elsewhere.
+// SprintReport returns every issue that was part of this sprint's scope when
+// it ended (via sprint_issue, not issue.sprint_id) with its outcome:
+// still-Done issues carry their live status; carried-over ones show the
+// status they had at the moment they left. A membership only counts if it's
+// still open (row never removed — e.g. a finished issue CompleteSprint
+// leaves in place) or was closed out by CompleteSprint's own carryover
+// (removed_by_completion) — that's what keeps the report accurate even after
+// CompleteSprint reassigns unfinished issues elsewhere. An issue the user
+// manually moved out of the sprint before it completed was never part of its
+// final scope, so that membership is excluded entirely.
 type SprintReportRow struct {
 	Issue                   model.Issue
 	Completed               bool
@@ -306,7 +311,8 @@ type SprintReportRow struct {
 func (s *Store) SprintReport(sprintID int64) ([]SprintReportRow, error) {
 	rows, err := s.db.Query(`
 		SELECT issue_id, removed_at, status_category_at_removal
-		FROM sprint_issue WHERE sprint_id = ? ORDER BY added_at`, sprintID)
+		FROM sprint_issue WHERE sprint_id = ? AND (removed_at IS NULL OR removed_by_completion = 1)
+		ORDER BY added_at`, sprintID)
 	if err != nil {
 		return nil, fmt.Errorf("sprint_issue rows: %w", err)
 	}

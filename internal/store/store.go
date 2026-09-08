@@ -54,6 +54,13 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("migrate sprint_issue categories: %w", err)
 	}
+	// Runs after migrateSprintIssueCategories, which rebuilds this table on
+	// old databases without this column — adding it first would just have it
+	// dropped again by that rebuild.
+	if err := migrateRemovedByCompletion(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("migrate removed_by_completion: %w", err)
+	}
 
 	st := &Store{db: db}
 	if err := st.removeUnusedSeedType("Story"); err != nil {
@@ -74,9 +81,18 @@ func Open(path string) (*Store, error) {
 // deliberate exception to "no migration framework": additive only, no down
 // path, safe to run on every startup.
 func ensureColumn(db *sql.DB, table, column, ddl string) error {
+	exists, err := hasColumn(db, table, column)
+	if err != nil || exists {
+		return err
+	}
+	_, err = db.Exec(`ALTER TABLE ` + table + ` ADD COLUMN ` + column + ` ` + ddl)
+	return err
+}
+
+func hasColumn(db *sql.DB, table, column string) (bool, error) {
 	rows, err := db.Query(`PRAGMA table_info(` + table + `)`)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer rows.Close()
 	for rows.Next() {
@@ -84,16 +100,44 @@ func ensureColumn(db *sql.DB, table, column, ddl string) error {
 		var name, ctype string
 		var dflt any
 		if err := rows.Scan(&cid, &name, &ctype, &notnull, &dflt, &pk); err != nil {
-			return err
+			return false, err
 		}
 		if name == column {
-			return nil
+			return true, nil
 		}
 	}
-	if err := rows.Err(); err != nil {
+	return false, rows.Err()
+}
+
+// migrateRemovedByCompletion adds sprint_issue.removed_by_completion for
+// databases that predate it, and backfills a best-effort value for rows
+// already closed out under the old code — which recorded a departure
+// (removed_at + status_category_at_removal) without distinguishing
+// CompleteSprint's own carryover from a manual mid-sprint move. CompleteSprint
+// only ever closes out todo/in_progress/retired-category rows — a finished
+// issue is left in place (see CompleteSprint) — so a pre-existing removal in
+// one of those categories backfills to "carried over" (1); a 'done' one can
+// only have come from a manual move, since CompleteSprint never touches a
+// finished issue's membership, so it backfills to 0. This can still
+// misclassify a manual mid-sprint move of an unfinished issue as a carryover
+// for data that predates this column (nothing recorded which one it was),
+// but it preserves already-completed sprints' report accuracy for the far
+// more common case. Every removal recorded from here on is exact — see
+// MoveIssueInput.CompletionCarryOver.
+func migrateRemovedByCompletion(db *sql.DB) error {
+	exists, err := hasColumn(db, "sprint_issue", "removed_by_completion")
+	if err != nil {
 		return err
 	}
-	_, err = db.Exec(`ALTER TABLE ` + table + ` ADD COLUMN ` + column + ` ` + ddl)
+	if exists {
+		return nil
+	}
+	if _, err := db.Exec(`ALTER TABLE sprint_issue ADD COLUMN removed_by_completion INTEGER NOT NULL DEFAULT 0`); err != nil {
+		return err
+	}
+	_, err = db.Exec(`
+		UPDATE sprint_issue SET removed_by_completion = 1
+		WHERE removed_at IS NOT NULL AND status_category_at_removal IN ('todo', 'in_progress', 'retired')`)
 	return err
 }
 
