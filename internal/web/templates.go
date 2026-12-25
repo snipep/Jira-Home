@@ -88,9 +88,9 @@ var templateFuncs = template.FuncMap{
 		}
 		return part * 100 / total
 	},
-	"epicColor":  epicColor,
-	"join":       strings.Join,
-	"fmtTime":    formatTimestamp,
+	"epicColor": epicColor,
+	"join":      strings.Join,
+	"fmtTime":   formatTimestamp,
 	"firstChar": func(s string) string {
 		if s == "" {
 			return ""

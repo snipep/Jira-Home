@@ -3,6 +3,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"embed"
 	"errors"
@@ -72,6 +73,11 @@ func Open(path string) (*Store, error) {
 		return nil, fmt.Errorf("ensure retired status: %w", err)
 	}
 	return st, nil
+}
+
+// Ping verifies the database is reachable.
+func (s *Store) Ping(ctx context.Context) error {
+	return s.db.PingContext(ctx)
 }
 
 // ensureColumn adds a column to an existing table if it's missing. schema.sql

@@ -1,2 +1,15 @@
-/data/*.db
+# Database and local state
+/data/
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
+
+# Build output
+/jira-home
+
+# Private design samples
 /docs/design/sample/
+
+.env
+.DS_Store

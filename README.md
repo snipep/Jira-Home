@@ -1,5 +1,9 @@
 # Jira Home
 
+[![Deploy](https://github.com/snipep/Jira-Home/actions/workflows/deploy.yml/badge.svg)](https://github.com/snipep/Jira-Home/actions/workflows/deploy.yml)
+![Go](https://img.shields.io/badge/Go-1.25-00ADD8?logo=go&logoColor=white)
+![SQLite](https://img.shields.io/badge/SQLite-embedded-003B57?logo=sqlite&logoColor=white)
+
 A self-hosted, single-binary Jira-style issue tracker for one person: a board, a backlog, sprints, and Epics for organizing work — no account, no cloud, no external services, no project switcher. Everything runs from one Go binary backed by a single SQLite file.
 
 ## Features
@@ -20,14 +24,14 @@ A self-hosted, single-binary Jira-style issue tracker for one person: a board, a
 - Sprints can be deleted from history too, not just while planned/active — permanently removes them from Analysis
 - **Global search**
 - **Dark mode**
-- **No auth, no external dependencies at runtime** — everything (templates, schema) is embedded in the binary; the only state is one `.db` file
+- **No auth, no external dependencies at runtime** — everything (templates, schema, htmx) is embedded in the binary; the only state is one `.db` file
 
 ## Tech stack
 
 - Go standard library `net/http` (1.22+ method/path routing, no framework)
 - SQLite via [`modernc.org/sqlite`](https://gitlab.com/cznic/sqlite) — pure Go, no CGO required
 - `html/template` server-rendered pages + [htmx](https://htmx.org/) for interactivity — no JS build step, no SPA
-- Everything embedded via `embed.FS`: HTML templates and the database schema ship inside the compiled binary
+- Everything embedded via `embed.FS`: HTML templates, htmx and the database schema ship inside the compiled binary
 
 ## Getting started
 
@@ -71,6 +75,24 @@ The app is configured entirely through environment variables:
 | `JIRA_HOME_ADDR`    | `:8080`                  | Address/port the server listens on    |
 | `JIRA_HOME_DB`      | `data/jira-home.db`      | Path to the SQLite database file      |
 
+## Running in production
+
+- **Access control:** there is no login. Anyone who can reach the port can read and change everything, so keep it on a trusted LAN or VPN, or put an authenticating reverse proxy in front. To accept local connections only, set `JIRA_HOME_ADDR=127.0.0.1:8080`.
+- **Health check:** `GET /healthz` returns `200` when the database is reachable and `503` when it isn't. The Docker image uses it as its `HEALTHCHECK`.
+- **Shutdown:** on `SIGTERM` or `Ctrl+C` the server finishes in-flight requests (up to 10 seconds) before it exits.
+- **Backups:** all state is in one SQLite file. Copy it while the app is stopped, or take a live copy with `sqlite3 data/jira-home.db ".backup backup.db"`.
+
+### Automatic deployment
+
+Every push to `main` runs the checks in `.github/workflows/ci.yml`. If they pass, `deploy.yml` updates `/opt/jira-home` on a self-hosted runner labelled `jira-home`, rebuilds the binary and restarts `jira-home.service`. If you fork this repo, remove or adapt `deploy.yml`.
+
+## Development
+
+```sh
+go vet ./...
+go test -race ./...
+```
+
 ## Project layout
 
 ```
@@ -79,6 +101,7 @@ internal/model/             # shared domain structs (Project, Issue, Sprint, ...
 internal/store/             # SQLite access layer — no HTTP concerns
 internal/web/                # HTTP handlers, routing, and templates
 internal/web/templates/      # html/template views (embedded at build time)
+internal/web/static/         # vendored htmx (embedded at build time)
 docs/design/                 # design spec and wireframe
 ```
 
@@ -88,6 +111,7 @@ Every route serves a full HTML page by default. Requests from htmx (`HX-Request`
 
 | Method | Path | Description |
 |---|---|---|
+| GET | `/healthz` | Health check (plain text) |
 | GET | `/search?q=` | Global search |
 | GET | `/board` | Active sprint board |
 | GET | `/backlog` | Backlog grouped by sprint |

@@ -32,6 +32,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (s *Server) routes() {
 	m := s.mux
 
+	m.HandleFunc("GET /healthz", s.handleHealth)
+	m.Handle("GET /static/", staticHandler())
+
 	// Global search
 	m.HandleFunc("GET /search", s.handleSearch)
 
